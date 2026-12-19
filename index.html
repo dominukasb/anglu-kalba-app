@@ -38,6 +38,8 @@ window.anglu = (() => {
   const VOICE = "voice-be81809a77";
   let ctx = null, voice = null, gen = 0;
   const clips = new Map();
+  // Sound effects by id: each one's buffer is built on first use and kept.
+  const effects = new Map();
   function audio() {
     if (!ctx) {
       const C = window.AudioContext || window.webkitAudioContext;
@@ -185,11 +187,15 @@ window.anglu = (() => {
       recResult = null;
       return r;
     },
-    playSamples(samples, rate) {
+    playEffect(id, samples, rate) {
       const c = audio();
       if (!c) return;
-      const b = c.createBuffer(1, samples.length, rate);
-      b.getChannelData(0).set(samples);
+      let b = effects.get(id);
+      if (!b) {
+        b = c.createBuffer(1, samples.length, rate);
+        b.getChannelData(0).set(samples);
+        effects.set(id, b);
+      }
       const s = c.createBufferSource();
       s.buffer = b;
       s.connect(c.destination);
