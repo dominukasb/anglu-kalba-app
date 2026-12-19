@@ -115,6 +115,47 @@ window.anglu = (() => {
     listen,
     cancelListen,
     speechState: () => recState,
+    // Progress backups. The blob is octet-stream so iOS downloads it instead of showing it.
+    saveFile(name, text) {
+      try {
+        const url = URL.createObjectURL(new Blob([text], { type: "application/octet-stream" }));
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    },
+    // Resolves with the file's text, "" if it can't be read or is too big, null when cancelled.
+    openFile() {
+      return new Promise((resolve) => {
+        const input = document.createElement("input");
+        input.type = "file";
+        input.accept = ".json,application/json";
+        input.style.display = "none";
+        document.body.appendChild(input);
+        let done = false;
+        const finish = (v) => {
+          if (done) return;
+          done = true;
+          input.remove();
+          resolve(v);
+        };
+        input.addEventListener("change", () => {
+          const f = input.files && input.files[0];
+          if (!f) return finish(null);
+          if (f.size > 5e6) return finish("");
+          f.text().then(finish, () => finish(""));
+        });
+        input.addEventListener("cancel", () => finish(null));
+        input.click();
+      });
+    },
     speechTake(id) {
       if (!recResult || recResult[0] < id) { if (recResult) recResult = null; return null; }
       if (recResult[0] > id) return null;
