@@ -1,6 +1,6 @@
 // Offline support. The app files are checked online first, so an update shows on the next
 // visit. Voice clips never change within one voice folder, so they are served from the cache.
-const CACHE = "anglu-3e3529196f";
+const CACHE = "anglu-cb35b6e925";
 const VOICE_CACHE = "anglu-voice";
 const VOICE = "voice-be81809a77";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png",
