@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="lt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Anglų kalba</title>
+<meta name="description" content="Anglų kalbos kursas lietuviams">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="theme-color" content="#F4F6FA">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Anglų kalba">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #F4F6FA; }
+  @media (prefers-color-scheme: dark) { html, body { background: #10131B; } #loading { color: #C9D1E0; } }
+  /* Keep the app clear of the iPhone notch and home bar when it runs from the home screen. */
+  canvas { position: fixed; outline: none; touch-action: none;
+    top: env(safe-area-inset-top, 0); right: env(safe-area-inset-right, 0);
+    bottom: env(safe-area-inset-bottom, 0); left: env(safe-area-inset-left, 0);
+    width: calc(100% - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+    height: calc(100% - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }
+  #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    font: 600 18px "Segoe UI", system-ui, sans-serif; color: #3A4660; }
+</style>
+</head>
+<body>
+<canvas id="app"></canvas>
+<div id="loading">Kraunama…</div>
+<script>
+// Developer aid: ?dpr=1 pins the pixel ratio. Phone emulation in some dev tools reports a ratio
+// that doesn't match the canvas's device pixels, which makes everything twice as large.
+const pinnedDpr = new URLSearchParams(location.search).get("dpr");
+if (pinnedDpr) Object.defineProperty(window, "devicePixelRatio", { get: () => +pinnedDpr });
+// Browser side of src/web.rs: sound and voice playback.
+window.anglu = (() => {
+  const VOICE = "voice-be81809a77";
+  let ctx = null, voice = null, gen = 0;
+  const clips = new Map();
+  function audio() {
+    if (!ctx) {
+      const C = window.AudioContext || window.webkitAudioContext;
+      if (!C) return null;
+      ctx = new C();
+    }
+    if (ctx.state === "suspended") ctx.resume();
+    return ctx;
+  }
+  // Phones only allow sound after a tap, and iOS only inside the tap's own handler.
+  function unlock() {
+    const c = audio();
+    if (!c) return;
+    const s = c.createBufferSource();
+    s.buffer = c.createBuffer(1, 1, 22050);
+    s.connect(c.destination);
+    s.start(0);
+  }
+  for (const e of ["pointerdown", "touchend", "keydown"]) addEventListener(e, unlock, { capture: true, passive: true });
+  function clip(i) {
+    if (!clips.has(i)) {
+      clips.set(i, fetch(`${VOICE}/${i}.mp3`)
+        .then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+        .then(b => new Promise((ok, bad) => audio().decodeAudioData(b, ok, bad)))
+        .catch(e => { clips.delete(i); throw e; }));
+    }
+    return clips.get(i);
+  }
+  function stopVoice() {
+    gen++;
+    if (voice) { try { voice.stop(); } catch (_) {} voice = null; }
+  }
+  // Speech recognition for speaking exercises (src/speech.rs reads it each frame).
+  // State: 0 idle, 1 preparing, 2 listening, 3 hearing, 4 thinking.
+  // Result: [id, "heard", [[transcript, confidence], ...]] or [id, "error", code] or [id, "nothing"].
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let rec = null, recState = 0, recResult = null;
+  function cancelListen() {
+    if (rec) { try { rec.abort(); } catch (_) {} }
+  }
+  function listen(id) {
+    if (rec) { const old = rec; rec = null; try { old.abort(); } catch (_) {} }
+    if (!Recognition) { recResult = [id, "error", "unavailable"]; return; }
+    stopVoice();
+    const r = new Recognition();
+    rec = r;
+    let done = false;
+    const mine = () => rec === r && !done;
+    const finish = (...result) => {
+      if (!mine()) return;
+      done = true;
+      rec = null;
+      recState = 0;
+      recResult = [id, ...result];
+    };
+    r.lang = "en-US";
+    r.continuous = false;
+    r.interimResults = false;
+    r.maxAlternatives = 5;
+    r.onstart = () => { if (mine()) recState = 2; };
+    r.onsoundstart = r.onspeechstart = () => { if (mine()) recState = 3; };
+    r.onspeechend = () => { if (mine()) recState = 4; };
+    r.onresult = e => {
+      const res = e.results[e.results.length - 1], alts = [];
+      for (let i = 0; i < res.length; i++) alts.push([res[i].transcript, res[i].confidence || 0]);
+      finish("heard", alts);
+    };
+    r.onerror = e => finish(e.error === "no-speech" || e.error === "aborted" ? "nothing" : "error", e.error);
+    r.onend = () => finish("nothing");
+    recState = 1;
+    try { r.start(); } catch (_) { finish("error", "unavailable"); }
+  }
+  return {
+    speechSupported: () => !!Recognition,
+    listen,
+    cancelListen,
+    speechState: () => recState,
+    speechTake(id) {
+      if (!recResult || recResult[0] < id) { if (recResult) recResult = null; return null; }
+      if (recResult[0] > id) return null;
+      const r = recResult;
+      recResult = null;
+      return r;
+    },
+    playSamples(samples, rate) {
+      const c = audio();
+      if (!c) return;
+      const b = c.createBuffer(1, samples.length, rate);
+      b.getChannelData(0).set(samples);
+      const s = c.createBufferSource();
+      s.buffer = b;
+      s.connect(c.destination);
+      s.start();
+    },
+    say(i, speed) {
+      stopVoice();
+      const g = gen;
+      if (!audio()) return Promise.resolve(null);
+      return clip(i).then(buf => {
+        if (g !== gen) return null;
+        const s = ctx.createBufferSource();
+        s.buffer = buf;
+        s.playbackRate.value = speed;
+        s.connect(ctx.destination);
+        s.start();
+        voice = s;
+        s.onended = () => { if (voice === s) voice = null; };
+        return [buf.getChannelData(0), buf.sampleRate];
+      }).catch(() => null);
+    },
+    stopVoice,
+    ready() {
+      document.getElementById("loading")?.remove();
+    },
+  };
+})();
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js");
+</script>
+<script type="module">
+  import init from "./pkg/english_learner.js";
+  init().catch(e => {
+    document.getElementById("loading").textContent = "Nepavyko paleisti programos. Atnaujink puslapį.";
+    console.error(e);
+  });
+</script>
+</body>
+</html>
